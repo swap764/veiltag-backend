@@ -616,7 +616,7 @@ app.post('/api/admin/ovur-proxy', requireAdmin, async (req, res) => {
     if (allowed.indexOf(p) === -1) return res.status(400).json({ ok: false, error: 'path not allowed' });
     const method = String(b.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST';
     const url =
-      'https://ovur.cloud' + p + (p.indexOf('?') >= 0 ? '&' : '?') + 'app_id=' + encodeURIComponent(String(b.appId || 'lkex5vipm1tg37dr'));
+      'https://ovur.cloud' + p + (p.indexOf('?') >= 0 ? '&' : '?') + 'app_id=' + encodeURIComponent(String(b.appId || process.env.OVUR_APP_ID || 'tf5bgm44jbgnnh40'));
     const headers = { 'Content-Type': 'application/json' };
     if (b.playerToken) headers['Authorization'] = 'Bearer ' + b.playerToken;
     const r = await fetch(url, {
