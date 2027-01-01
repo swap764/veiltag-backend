@@ -121,6 +121,234 @@ function createMemoryStore() {
   };
 }
 
+// GitHub-backed JSON store: persists the same data as the memory store in a file inside the
+// repo (on a separate branch so writes never trigger production deployments). No database needed.
+function createGithubStore(opts) {
+  const token = opts.token;
+  const repo = opts.repo || 'swap764/veiltag-backend';
+  const branch = opts.branch || 'data';
+  const filePath = 'data/store.json';
+  const api = 'https://api.github.com';
+  let data = { builds: [], bans: [], mods: [], announcements: [], nextId: 1 };
+  let sha = null;
+  let loadedAt = 0;
+  let loading = null;
+  const id = () => data.nextId++;
+
+  function normalize() {
+    ['builds', 'bans', 'mods', 'announcements'].forEach((k) => {
+      if (!Array.isArray(data[k])) data[k] = [];
+    });
+    let max = 0;
+    ['builds', 'bans', 'mods', 'announcements'].forEach((k) => {
+      data[k].forEach((row) => {
+        const n = Number(row && row.id);
+        if (Number.isFinite(n) && n > max) max = n;
+      });
+    });
+    if (!Number.isFinite(Number(data.nextId)) || Number(data.nextId) <= max) data.nextId = max + 1;
+  }
+
+  async function gh(method, url, body) {
+    const r = await fetch(api + url, {
+      method,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'veiltag-backend',
+        'Content-Type': 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await r.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch (e) {
+      json = null;
+    }
+    return { status: r.status, json, text };
+  }
+
+  async function ensureBranch() {
+    const r = await gh('GET', `/repos/${repo}/git/ref/heads/${branch}`);
+    if (r.status === 200) return;
+    const main = await gh('GET', `/repos/${repo}/git/ref/heads/main`);
+    const shaMain = main.json && main.json.object && main.json.object.sha;
+    if (!shaMain) return;
+    await gh('POST', `/repos/${repo}/git/refs`, { ref: 'refs/heads/' + branch, sha: shaMain });
+  }
+
+  async function load(force) {
+    if (!force && loadedAt && Date.now() - loadedAt < 2000) return;
+    if (loading) {
+      try {
+        await loading;
+      } catch (e) {}
+      if (!force) return;
+    }
+    loading = (async () => {
+      const r = await gh('GET', `/repos/${repo}/contents/${filePath}?ref=${branch}`);
+      if (r.status === 200 && r.json && r.json.content) {
+        try {
+          const parsed = JSON.parse(Buffer.from(r.json.content, 'base64').toString('utf8'));
+          data = Object.assign({ builds: [], bans: [], mods: [], announcements: [], nextId: 1 }, parsed);
+          sha = r.json.sha;
+        } catch (e) {
+          console.error('GitHub store parse error:', e.message);
+        }
+      } else if (r.status === 404) {
+        sha = null;
+      } else {
+        console.error('GitHub store load failed:', r.status, (r.text || '').slice(0, 160));
+      }
+      normalize();
+      loadedAt = Date.now();
+    })();
+    try {
+      await loading;
+    } finally {
+      loading = null;
+    }
+  }
+
+  async function save() {
+    normalize();
+    const content = Buffer.from(JSON.stringify(data, null, 2), 'utf8').toString('base64');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const body = { message: 'store: update ' + new Date().toISOString(), content, branch };
+      if (sha) body.sha = sha;
+      const r = await gh('PUT', `/repos/${repo}/contents/${filePath}`, body);
+      if (r.status === 200 || r.status === 201) {
+        if (r.json && r.json.content && r.json.content.sha) sha = r.json.content.sha;
+        return;
+      }
+      if (r.status === 409 || r.status === 422) {
+        await load(true);
+        continue;
+      }
+      throw new Error('GitHub store save failed: ' + r.status + ' ' + (r.text || '').slice(0, 200));
+    }
+  }
+
+  async function mutate(fn) {
+    await load(true);
+    const res = fn();
+    await save();
+    return res;
+  }
+
+  return {
+    kind: 'github',
+    async init() {
+      await ensureBranch();
+      await load(true);
+    },
+    async listBuilds() {
+      await load(false);
+      return data.builds.slice().sort((a, b) => b.version_code - a.version_code);
+    },
+    async addBuild(b) {
+      return mutate(() => {
+        const row = Object.assign({ id: id(), active: true, created_at: new Date().toISOString() }, b);
+        data.builds.push(row);
+        return row;
+      });
+    },
+    async deleteBuild(buildId) {
+      return mutate(() => {
+        data.builds = data.builds.filter((b) => String(b.id) !== String(buildId));
+      });
+    },
+    async listBans() {
+      await load(false);
+      return data.bans.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    },
+    async addBan(ban) {
+      return mutate(() => {
+        if (ban.player_id && data.bans.some((b) => b.player_id === ban.player_id && !b.expires_at)) return;
+        if (ban.ovur_id && data.bans.some((b) => b.ovur_id === ban.ovur_id && !b.expires_at)) return;
+        const row = Object.assign(
+          { id: id(), permanent: true, created_at: new Date().toISOString(), expires_at: null },
+          ban
+        );
+        data.bans.push(row);
+        return row;
+      });
+    },
+    async deleteBan(banId) {
+      return mutate(() => {
+        data.bans = data.bans.filter((b) => String(b.id) !== String(banId));
+      });
+    },
+    async findActiveBan(keys) {
+      await load(false);
+      const now = Date.now();
+      return (
+        data.bans.find((b) => {
+          if (b.expires_at && new Date(b.expires_at).getTime() < now) return false;
+          return (
+            (b.player_id && keys.playerId && String(b.player_id).toLowerCase() === keys.playerId) ||
+            (b.ovur_id && keys.ovurId && String(b.ovur_id).toLowerCase() === keys.ovurId) ||
+            (b.device_id && keys.deviceId && b.device_id === keys.deviceId) ||
+            (b.keystore_sha256 && keys.keystoreSha256 && b.keystore_sha256 === keys.keystoreSha256)
+          );
+        }) || null
+      );
+    },
+    async listMods() {
+      await load(false);
+      return data.mods.slice();
+    },
+    async addMod(playerId, note) {
+      return mutate(() => {
+        const existing = data.mods.find((m) => m.player_id === playerId);
+        if (existing) {
+          existing.note = note || '';
+          return;
+        }
+        data.mods.push({ id: id(), player_id: playerId, note: note || '', added_at: new Date().toISOString() });
+      });
+    },
+    async removeMod(playerId) {
+      return mutate(() => {
+        data.mods = data.mods.filter((m) => m.player_id !== playerId);
+      });
+    },
+    async isMod(ids) {
+      await load(false);
+      const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean).map((x) => String(x).toLowerCase());
+      if (!list.length) return false;
+      return data.mods.some((m) => list.indexOf(String(m.player_id).toLowerCase()) !== -1);
+    },
+    async listAnnouncements(server) {
+      await load(false);
+      const now = Date.now();
+      return data.announcements
+        .filter(
+          (a) => new Date(a.expires_at).getTime() > now && (a.target_server === '*' || a.target_server === server)
+        )
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    },
+    async listAllAnnouncements() {
+      await load(false);
+      return data.announcements.slice();
+    },
+    async addAnnouncement(a) {
+      return mutate(() => {
+        const row = Object.assign({ id: id(), target_server: '*', created_at: new Date().toISOString() }, a);
+        data.announcements.push(row);
+        return row;
+      });
+    },
+    async deleteAnnouncement(annId) {
+      return mutate(() => {
+        data.announcements = data.announcements.filter((a) => String(a.id) !== String(annId));
+      });
+    },
+  };
+}
+
 function createPgStore(pool) {
   return {
     kind: 'postgres',
@@ -286,7 +514,15 @@ const pool = process.env.DATABASE_URL
 if (pool) {
   pool.on('error', (e) => console.error('PG pool error:', e.message));
 }
-const store = pool ? createPgStore(pool) : createMemoryStore();
+const store = pool
+  ? createPgStore(pool)
+  : process.env.GITHUB_TOKEN
+  ? createGithubStore({
+      token: process.env.GITHUB_TOKEN,
+      repo: process.env.GITHUB_STORE_REPO || 'swap764/veiltag-backend',
+      branch: process.env.GITHUB_STORE_BRANCH || 'data',
+    })
+  : createMemoryStore();
 
 // make sure tables exist before the first query (serverless cold starts)
 let initPromise = null;
