@@ -163,8 +163,8 @@
     <div class="grid">
       <div class="card">
         <h2>Ban a player</h2>
-        <label class="lbl">Player ID</label>
-        <input id="ban_pid" placeholder="Photon user id" />
+        <label class="lbl">Ovur Cloud Player ID</label>
+        <input id="ban_pid" placeholder="Ovur Cloud player id (32-char)" />
         <label class="lbl">Username (optional)</label>
         <input id="ban_user" placeholder="display name" />
         <label class="lbl">Device ID (optional)</label>
@@ -190,9 +190,9 @@
     <div class="grid">
       <div class="card">
         <h2>Give moderator access</h2>
-        <div class="hint">Only player IDs listed here can open the in-game mod panel (F7).</div>
-        <label class="lbl">Player ID</label>
-        <input id="mod_pid" placeholder="Photon user id" />
+        <div class="hint">Enter the player's <b>Ovur Cloud Player ID</b> (the 32-character ID shown on ovur.cloud → Players, or in-game F7 → Tools → Copy my Ovur ID). Only IDs listed here can open the in-game mod panel (F7).</div>
+        <label class="lbl">Ovur Cloud Player ID</label>
+        <input id="mod_pid" placeholder="e.g. 8f3c2a91d4e5b6079c1a2b3d4e5f6a7b" />
         <label class="lbl">Note (optional)</label>
         <input id="mod_note" placeholder="e.g. trusted mod" />
         <button id="addModBtn">Add moderator</button>
@@ -200,7 +200,7 @@
       <div class="card">
         <h2>Moderators</h2>
         <table>
-          <thead><tr><th>Player ID</th><th>Note</th><th>Added</th><th></th></tr></thead>
+          <thead><tr><th>Ovur Cloud Player ID</th><th>Note</th><th>Added</th><th></th></tr></thead>
           <tbody id="modsBody"></tbody>
         </table>
       </div>

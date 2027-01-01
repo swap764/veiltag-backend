@@ -75,7 +75,8 @@ function createMemoryStore() {
         data.bans.find((b) => {
           if (b.expires_at && new Date(b.expires_at).getTime() < now) return false;
           return (
-            (b.player_id && keys.playerId && b.player_id === keys.playerId) ||
+            (b.player_id && keys.playerId && String(b.player_id).toLowerCase() === keys.playerId) ||
+            (b.ovur_id && keys.ovurId && String(b.ovur_id).toLowerCase() === keys.ovurId) ||
             (b.device_id && keys.deviceId && b.device_id === keys.deviceId) ||
             (b.keystore_sha256 && keys.keystoreSha256 && b.keystore_sha256 === keys.keystoreSha256)
           );
@@ -92,8 +93,9 @@ function createMemoryStore() {
     async removeMod(playerId) {
       data.mods = data.mods.filter((m) => m.player_id !== playerId);
     },
-    async isMod(playerId) {
-      return data.mods.some((m) => m.player_id === playerId);
+    async isMod(ids) {
+      const list = Array.isArray(ids) ? ids : [ids];
+      return data.mods.some((m) => list.indexOf(String(m.player_id).toLowerCase()) !== -1);
     },
     async listAnnouncements(server) {
       const now = Date.now();
@@ -138,6 +140,7 @@ function createPgStore(pool) {
         CREATE TABLE IF NOT EXISTS bans (
           id SERIAL PRIMARY KEY,
           player_id TEXT,
+          ovur_id TEXT,
           username TEXT,
           device_id TEXT,
           keystore_sha256 TEXT,
@@ -147,6 +150,7 @@ function createPgStore(pool) {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           expires_at TIMESTAMPTZ
         );
+        ALTER TABLE bans ADD COLUMN IF NOT EXISTS ovur_id TEXT;
         CREATE TABLE IF NOT EXISTS mods (
           id SERIAL PRIMARY KEY,
           player_id TEXT NOT NULL UNIQUE,
@@ -191,10 +195,11 @@ function createPgStore(pool) {
     },
     async addBan(ban) {
       const r = await pool.query(
-        `INSERT INTO bans (player_id, username, device_id, keystore_sha256, reason, permanent, banned_by, expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        `INSERT INTO bans (player_id, ovur_id, username, device_id, keystore_sha256, reason, permanent, banned_by, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
         [
           ban.player_id || null,
+          ban.ovur_id || null,
           ban.username || null,
           ban.device_id || null,
           ban.keystore_sha256 || null,
@@ -215,11 +220,12 @@ function createPgStore(pool) {
          WHERE (expires_at IS NULL OR expires_at > NOW())
            AND (
              ($1::text IS NOT NULL AND player_id = $1)
-             OR ($2::text IS NOT NULL AND device_id = $2)
-             OR ($3::text IS NOT NULL AND keystore_sha256 = $3)
+             OR ($2::text IS NOT NULL AND ovur_id = $2)
+             OR ($3::text IS NOT NULL AND device_id = $3)
+             OR ($4::text IS NOT NULL AND keystore_sha256 = $4)
            )
          LIMIT 1`,
-        [keys.playerId || null, keys.deviceId || null, keys.keystoreSha256 || null]
+        [keys.playerId || null, keys.ovurId || null, keys.deviceId || null, keys.keystoreSha256 || null]
       );
       return r.rows[0] || null;
     },
@@ -236,8 +242,10 @@ function createPgStore(pool) {
     async removeMod(playerId) {
       await pool.query('DELETE FROM mods WHERE player_id = $1', [playerId]);
     },
-    async isMod(playerId) {
-      const r = await pool.query('SELECT 1 FROM mods WHERE player_id = $1 LIMIT 1', [playerId]);
+    async isMod(ids) {
+      const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+      if (!list.length) return false;
+      const r = await pool.query('SELECT 1 FROM mods WHERE player_id = ANY($1::text[]) LIMIT 1', [list]);
       return r.rowCount > 0;
     },
     async listAnnouncements(server) {
@@ -364,7 +372,8 @@ app.post('/api/check', async (req, res) => {
   try {
     const b = req.body || {};
     const keys = {
-      playerId: String(b.playerId || ''),
+      playerId: String(b.playerId || '').trim().toLowerCase(),
+      ovurId: String(b.ovurId || '').trim().toLowerCase(),
       deviceId: String(b.deviceId || ''),
       keystoreSha256: String(b.keystoreSha256 || '').toLowerCase(),
     };
@@ -387,6 +396,7 @@ app.post('/api/check', async (req, res) => {
     if (b.rooted === true || b.tampered === true) {
       await store.addBan({
         player_id: keys.playerId || null,
+        ovur_id: keys.ovurId || null,
         username,
         device_id: keys.deviceId || null,
         reason: b.tampered === true ? 'cheating (client tampered)' : 'cheating (rooted device)',
@@ -413,6 +423,7 @@ app.post('/api/check', async (req, res) => {
       if (!knownKeystore) {
         await store.addBan({
           player_id: keys.playerId || null,
+          ovur_id: keys.ovurId || null,
           username,
           device_id: keys.deviceId || null,
           keystore_sha256: keys.keystoreSha256 || null,
@@ -445,9 +456,12 @@ app.post('/api/check', async (req, res) => {
       }
     }
 
-    // moderator access?
-    const isMod = keys.playerId ? await store.isMod(keys.playerId) : false;
-    const modToken = isMod ? signToken({ role: 'mod', playerId: keys.playerId }, '12h') : null;
+    // moderator access? match by Ovur Cloud player ID or legacy player ID
+    const modIds = [keys.ovurId, keys.playerId].filter(Boolean);
+    const isMod = await store.isMod(modIds);
+    const modToken = isMod
+      ? signToken({ role: 'mod', playerId: keys.ovurId || keys.playerId, ovurId: keys.ovurId || null }, '12h')
+      : null;
     const announcements = await store.listAnnouncements(server);
 
     res.json({
@@ -487,9 +501,14 @@ app.get('/api/announcements', async (req, res) => {
 
 app.get('/api/mod/status', async (req, res) => {
   try {
-    const playerId = String(req.query.playerId || '');
-    const isMod = playerId ? await store.isMod(playerId) : false;
-    res.json({ isMod, modToken: isMod ? signToken({ role: 'mod', playerId }, '12h') : null });
+    const playerId = String(req.query.playerId || '').trim().toLowerCase();
+    const ovurId = String(req.query.ovurId || '').trim().toLowerCase();
+    const ids = [ovurId, playerId].filter(Boolean);
+    const isMod = await store.isMod(ids);
+    res.json({
+      isMod,
+      modToken: isMod ? signToken({ role: 'mod', playerId: ovurId || playerId }, '12h') : null,
+    });
   } catch (e) {
     res.status(500).json({ isMod: false });
   }
@@ -499,7 +518,8 @@ app.post('/api/mod/ban', requireMod, async (req, res) => {
   try {
     const b = req.body || {};
     await store.addBan({
-      player_id: String(b.playerId || '') || null,
+      player_id: String(b.playerId || '').trim().toLowerCase() || null,
+      ovur_id: String(b.ovurId || '').trim().toLowerCase() || null,
       username: b.username || null,
       device_id: b.deviceId || null,
       reason: String(b.reason || 'cheating'),
@@ -598,14 +618,18 @@ app.get('/api/admin/mods', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/admin/mods', requireAdmin, async (req, res) => {
-  const playerId = String((req.body || {}).player_id || '').trim();
+  // Ovur Cloud player IDs are 32-char lowercase alphanumeric strings (legacy ids also accepted)
+  const playerId = String((req.body || {}).player_id || '').trim().toLowerCase();
   if (!playerId) return res.status(400).json({ ok: false, error: 'player_id required' });
+  if (!/^[a-z0-9_-]{6,64}$/.test(playerId)) {
+    return res.status(400).json({ ok: false, error: 'invalid player ID format' });
+  }
   await store.addMod(playerId, (req.body || {}).note || '');
   res.json({ ok: true });
 });
 
 app.delete('/api/admin/mods/:playerId', requireAdmin, async (req, res) => {
-  await store.removeMod(req.params.playerId);
+  await store.removeMod(String(req.params.playerId || '').trim().toLowerCase());
   res.json({ ok: true });
 });
 
