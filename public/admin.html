@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Veil Tag — Admin Panel</title>
+<style>
+  :root {
+    --bg: #0d0f16;
+    --panel: #161a26;
+    --panel2: #1d2233;
+    --border: #2a3147;
+    --text: #e8ecf7;
+    --muted: #8b95b2;
+    --pink: #ff3b9d;
+    --blue: #4b8dff;
+    --green: #35d07f;
+    --red: #ff4e5e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #2a1246 0%, transparent 60%),
+                radial-gradient(900px 500px at 100% 0%, #0e2a55 0%, transparent 55%),
+                var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  #login {
+    display: flex; align-items: center; justify-content: center; min-height: 100vh;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  }
+  .login-card { width: 360px; max-width: 92vw; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: .5px; }
+  .grad {
+    background: linear-gradient(90deg, var(--pink), var(--blue));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  input, select, textarea {
+    width: 100%;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    outline: none;
+    margin-bottom: 10px;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+  label.lbl { display: block; font-size: 12px; color: var(--muted); margin: 2px 0 4px; }
+  button {
+    border: 0; border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 600;
+    cursor: pointer; color: white;
+    background: linear-gradient(135deg, var(--pink), var(--blue));
+  }
+  button:active { transform: translateY(1px); }
+  button.ghost { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+  button.danger { background: var(--red); }
+  .err { color: var(--red); font-size: 13px; min-height: 18px; margin-top: 8px; }
+
+  #app { display: none; max-width: 1100px; margin: 0 auto; padding: 26px 18px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+  header h1 { font-size: 26px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .tab {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    padding: 9px 16px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px;
+  }
+  .tab.active { color: white; border-color: transparent; background: linear-gradient(135deg, var(--pink), var(--blue)); }
+  .page { display: none; }
+  .page.active { display: block; }
+  .grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 18px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card h2 { margin: 0 0 14px; font-size: 16px; color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-all; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .mono { font-family: Consolas, Menlo, monospace; font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.green { background: rgba(53,208,127,.18); color: var(--green); }
+  .pill.red { background: rgba(255,78,94,.18); color: var(--red); }
+  .pill.blue { background: rgba(75,141,255,.18); color: var(--blue); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: #1f2937; border: 1px solid var(--border); color: var(--text);
+    padding: 10px 18px; border-radius: 12px; font-size: 14px; opacity: 0;
+    transition: opacity .2s; pointer-events: none; z-index: 50;
+  }
+  .toast.show { opacity: 1; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: -6px; margin-bottom: 10px; }
+  .section-title { font-size: 13px; color: var(--muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: .5px; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="card login-card">
+    <h1><span class="grad">VEIL TAG</span> ADMIN</h1>
+    <div class="sub">Enter the backend password to continue.</div>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password" />
+    <button id="loginBtn" style="width:100%">Unlock</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <h1><span class="grad">VEIL TAG</span> ADMIN</h1>
+    <button class="ghost" id="logoutBtn">Log out</button>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="builds">Builds &amp; Entitlement</div>
+    <div class="tab" data-tab="bans">Bans</div>
+    <div class="tab" data-tab="mods">Moderators</div>
+    <div class="tab" data-tab="announce">Announcements</div>
+  </div>
+
+  <!-- BUILDS -->
+  <div class="page active" id="page-builds">
+    <div class="grid">
+      <div class="card">
+        <h2>Upload / register a build</h2>
+        <label class="lbl">Version code (APK versionCode, integer)</label>
+        <input id="b_code" type="number" placeholder="e.g. 12" />
+        <label class="lbl">Version name</label>
+        <input id="b_name" placeholder="e.g. 1.2.0" />
+        <label class="lbl">Keystore certificate SHA-256 (signing cert used for the build)</label>
+        <input id="b_keystore" class="mono" placeholder="AB12CD… (64 hex chars)" />
+        <label class="lbl">APK SHA-256 (optional)</label>
+        <input id="b_apk" class="mono" placeholder="optional" />
+        <label class="lbl">Download / store URL (optional)</label>
+        <input id="b_url" placeholder="https://…" />
+        <label class="lbl">Minimum allowed version code (older versions are told to update)</label>
+        <input id="b_min" type="number" placeholder="defaults to version code" />
+        <button id="addBuildBtn">Add build</button>
+      </div>
+      <div class="card">
+        <h2>Registered builds</h2>
+        <div class="hint">Anyone whose signing keystore is not in this list fails the entitlement check and gets banned for cheating.</div>
+        <table>
+          <thead><tr><th>Ver</th><th>Name</th><th>Keystore SHA-256</th><th>Min</th><th></th></tr></thead>
+          <tbody id="buildsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- BANS -->
+  <div class="page" id="page-bans">
+    <div class="grid">
+      <div class="card">
+        <h2>Ban a player</h2>
+        <label class="lbl">Player ID</label>
+        <input id="ban_pid" placeholder="Photon user id" />
+        <label class="lbl">Username (optional)</label>
+        <input id="ban_user" placeholder="display name" />
+        <label class="lbl">Device ID (optional)</label>
+        <input id="ban_dev" class="mono" placeholder="optional" />
+        <label class="lbl">Keystore SHA-256 (optional)</label>
+        <input id="ban_ks" class="mono" placeholder="optional" />
+        <label class="lbl">Reason</label>
+        <input id="ban_reason" value="cheating" />
+        <button id="addBanBtn" class="danger">Ban player</button>
+      </div>
+      <div class="card">
+        <h2>Active bans</h2>
+        <table>
+          <thead><tr><th>Player</th><th>User</th><th>Reason</th><th>By</th><th>When</th><th></th></tr></thead>
+          <tbody id="bansBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODS -->
+  <div class="page" id="page-mods">
+    <div class="grid">
+      <div class="card">
+        <h2>Give moderator access</h2>
+        <div class="hint">Only player IDs listed here can open the in-game mod panel (F7).</div>
+        <label class="lbl">Player ID</label>
+        <input id="mod_pid" placeholder="Photon user id" />
+        <label class="lbl">Note (optional)</label>
+        <input id="mod_note" placeholder="e.g. trusted mod" />
+        <button id="addModBtn">Add moderator</button>
+      </div>
+      <div class="card">
+        <h2>Moderators</h2>
+        <table>
+          <thead><tr><th>Player ID</th><th>Note</th><th>Added</th><th></th></tr></thead>
+          <tbody id="modsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANNOUNCEMENTS -->
+  <div class="page" id="page-announce">
+    <div class="grid">
+      <div class="card">
+        <h2>Send an announcement</h2>
+        <label class="lbl">Message</label>
+        <textarea id="ann_msg" rows="3" placeholder="Server shutting down for update in 10 min!"></textarea>
+        <label class="lbl">Target server ("*" = all servers, or exact room name)</label>
+        <input id="ann_target" value="*" />
+        <label class="lbl">Duration (minutes)</label>
+        <input id="ann_mins" type="number" value="15" />
+        <button id="addAnnBtn">Broadcast</button>
+      </div>
+      <div class="card">
+        <h2>Announcements</h2>
+        <table>
+          <thead><tr><th>Message</th><th>Server</th><th>Expires</th><th></th></tr></thead>
+          <tbody id="annBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let token = sessionStorage.getItem('veil_admin_token') || '';
+  let toastTimer = null;
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  async function api(method, url, body) {
+    const res = await fetch(url, {
+      method,
+      headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (res.status === 401 && url !== '/api/admin/login') {
+      logout();
+      throw new Error('Session expired — log in again');
+    }
+    if (!res.ok) throw new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function showApp() {
+    $('login').style.display = 'none';
+    $('app').style.display = 'block';
+    refreshAll();
+  }
+  function logout() {
+    token = '';
+    sessionStorage.removeItem('veil_admin_token');
+    $('app').style.display = 'none';
+    $('login').style.display = 'flex';
+  }
+
+  $('loginBtn').onclick = async () => {
+    $('loginErr').textContent = '';
+    try {
+      const data = await api('POST', '/api/admin/login', { password: $('pw').value });
+      token = data.token;
+      sessionStorage.setItem('veil_admin_token', token);
+      $('pw').value = '';
+      showApp();
+    } catch (e) {
+      $('loginErr').textContent = e.message;
+    }
+  };
+  $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+  $('logoutBtn').onclick = logout;
+
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.onclick = () => {
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
+      tab.classList.add('active');
+      $('page-' + tab.dataset.tab).classList.add('active');
+    };
+  });
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function yes(v) { return v ? '<span class="pill green">YES</span>' : '<span class="pill red">NO</span>'; }
+
+  async function loadBuilds() {
+    const rows = await api('GET', '/api/admin/builds');
+    $('buildsBody').innerHTML = rows.map((b) =>
+      '<tr><td>' + esc(b.version_code) + '</td><td>' + esc(b.version_name) +
+      '</td><td class="mono">' + esc(b.keystore_sha256) + '</td><td>' + esc(b.min_version_code) +
+      '</td><td><button class="ghost" onclick="delBuild(' + b.id + ')">Delete</button></td></tr>'
+    ).join('') || '<tr><td colspan="5" style="color:var(--muted)">No builds yet</td></tr>';
+  }
+  async function loadBans() {
+    const rows = await api('GET', '/api/admin/bans');
+    $('bansBody').innerHTML = rows.map((b) =>
+      '<tr><td class="mono">' + esc(b.player_id || b.device_id || b.keystore_sha256 || '') + '</td><td>' + esc(b.username || '') +
+      '</td><td>' + esc(b.reason) + '</td><td>' + esc(b.banned_by || '') + '</td><td>' + esc(new Date(b.created_at).toLocaleString()) +
+      '</td><td><button class="ghost" onclick="delBan(' + b.id + ')">Unban</button></td></tr>'
+    ).join('') || '<tr><td colspan="6" style="color:var(--muted)">No bans</td></tr>';
+  }
+  async function loadMods() {
+    const rows = await api('GET', '/api/admin/mods');
+    $('modsBody').innerHTML = rows.map((m) =>
+      '<tr><td class="mono">' + esc(m.player_id) + '</td><td>' + esc(m.note || '') + '</td><td>' + esc(new Date(m.added_at).toLocaleString()) +
+      '</td><td><button class="ghost" onclick="delMod(\'' + esc(m.player_id) + '\')">Remove</button></td></tr>'
+    ).join('') || '<tr><td colspan="4" style="color:var(--muted)">No moderators</td></tr>';
+  }
+  async function loadAnn() {
+    const rows = await api('GET', '/api/admin/announcements');
+    $('annBody').innerHTML = rows.map((a) =>
+      '<tr><td>' + esc(a.message) + '</td><td>' + esc(a.target_server) + '</td><td>' + esc(new Date(a.expires_at).toLocaleString()) +
+      '</td><td><button class="ghost" onclick="delAnn(' + a.id + ')">Delete</button></td></tr>'
+    ).join('') || '<tr><td colspan="4" style="color:var(--muted)">No announcements</td></tr>';
+  }
+
+  window.delBuild = async (id) => { try { await api('DELETE', '/api/admin/builds/' + id); toast('Deleted'); loadBuilds(); } catch (e) { toast(e.message); } };
+  window.delBan = async (id) => { try { await api('DELETE', '/api/admin/bans/' + id); toast('Unbanned'); loadBans(); } catch (e) { toast(e.message); } };
+  window.delMod = async (pid) => { try { await api('DELETE', '/api/admin/mods/' + encodeURIComponent(pid)); toast('Removed'); loadMods(); } catch (e) { toast(e.message); } };
+  window.delAnn = async (id) => { try { await api('DELETE', '/api/admin/announcements/' + id); toast('Deleted'); loadAnn(); } catch (e) { toast(e.message); } };
+
+  async function refreshAll() {
+    try { await Promise.all([loadBuilds(), loadBans(), loadMods(), loadAnn()]); } catch (e) { toast(e.message); }
+  }
+
+  $('addBuildBtn').onclick = async () => {
+    try {
+      await api('POST', '/api/admin/builds', {
+        version_code: parseInt($('b_code').value, 10),
+        version_name: $('b_name').value.trim(),
+        keystore_sha256: $('b_keystore').value.trim(),
+        apk_sha256: $('b_apk').value.trim() || null,
+        download_url: $('b_url').value.trim() || null,
+        min_version_code: $('b_min').value ? parseInt($('b_min').value, 10) : undefined,
+      });
+      ['b_code', 'b_name', 'b_keystore', 'b_apk', 'b_url', 'b_min'].forEach((i) => ($(i).value = ''));
+      toast('Build added'); loadBuilds();
+    } catch (e) { toast(e.message); }
+  };
+
+  $('addBanBtn').onclick = async () => {
+    try {
+      await api('POST', '/api/admin/bans', {
+        player_id: $('ban_pid').value.trim() || null,
+        username: $('ban_user').value.trim() || null,
+        device_id: $('ban_dev').value.trim() || null,
+        keystore_sha256: $('ban_ks').value.trim() || null,
+        reason: $('ban_reason').value.trim() || 'cheating',
+      });
+      ['ban_pid', 'ban_user', 'ban_dev', 'ban_ks'].forEach((i) => ($(i).value = ''));
+      toast('Player banned'); loadBans();
+    } catch (e) { toast(e.message); }
+  };
+
+  $('addModBtn').onclick = async () => {
+    try {
+      await api('POST', '/api/admin/mods', { player_id: $('mod_pid').value.trim(), note: $('mod_note').value.trim() });
+      ['mod_pid', 'mod_note'].forEach((i) => ($(i).value = ''));
+      toast('Moderator added'); loadMods();
+    } catch (e) { toast(e.message); }
+  };
+
+  $('addAnnBtn').onclick = async () => {
+    try {
+      await api('POST', '/api/admin/announcements', {
+        message: $('ann_msg').value.trim(),
+        target_server: $('ann_target').value.trim() || '*',
+        minutes: parseInt($('ann_mins').value, 10) || 15,
+      });
+      $('ann_msg').value = '';
+      toast('Announcement sent'); loadAnn();
+    } catch (e) { toast(e.message); }
+  };
+
+  if (token) showApp();
+</script>
+</body>
+</html>
