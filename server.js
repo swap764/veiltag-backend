@@ -599,6 +599,38 @@ app.post('/api/admin/login', (req, res) => {
   res.json({ ok: true, token });
 });
 
+// server-side Ovur Cloud client API relay (used for tooling/tests from a different egress IP)
+app.post('/api/admin/ovur-proxy', requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const p = String(b.path || '');
+    const allowed = [
+      '/api/client/challenge',
+      '/api/client/register',
+      '/api/client/login',
+      '/api/client/ping',
+      '/api/client/connection',
+      '/api/client/sdk',
+      '/api/client/motd',
+    ];
+    if (allowed.indexOf(p) === -1) return res.status(400).json({ ok: false, error: 'path not allowed' });
+    const method = String(b.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST';
+    const url =
+      'https://ovur.cloud' + p + (p.indexOf('?') >= 0 ? '&' : '?') + 'app_id=' + encodeURIComponent(String(b.appId || 'lkex5vipm1tg37dr'));
+    const headers = { 'Content-Type': 'application/json' };
+    if (b.playerToken) headers['Authorization'] = 'Bearer ' + b.playerToken;
+    const r = await fetch(url, {
+      method,
+      headers,
+      body: method === 'POST' ? JSON.stringify(b.payload || {}) : undefined,
+    });
+    const text = await r.text();
+    res.status(r.status).type('application/json').send(text);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // game: entitlement / anti-cheat check
 // ---------------------------------------------------------------------------
