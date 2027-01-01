@@ -1,0 +1,14 @@
+{
+  "builds": [],
+  "bans": [],
+  "mods": [
+    {
+      "id": 1,
+      "player_id": "aaaa1111bbbb2222cccc3333dddd4444",
+      "note": "persist test",
+      "added_at": "2027-01-01T13:00:38.783Z"
+    }
+  ],
+  "announcements": [],
+  "nextId": 2
+}
