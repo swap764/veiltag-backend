@@ -270,9 +270,32 @@ const pool = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: process.env.PGSSL === 'false' ? false : { rejectUnauthorized: false },
+      max: 3,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 8000,
     })
   : null;
+if (pool) {
+  pool.on('error', (e) => console.error('PG pool error:', e.message));
+}
 const store = pool ? createPgStore(pool) : createMemoryStore();
+
+// make sure tables exist before the first query (serverless cold starts)
+let initPromise = null;
+function ensureInit() {
+  if (!initPromise) {
+    initPromise = Promise.resolve()
+      .then(() => store.init())
+      .catch((e) => {
+        console.error('DB init failed:', e.message);
+        initPromise = null;
+      });
+  }
+  return initPromise;
+}
+app.use((req, res, next) => {
+  ensureInit().then(() => next());
+});
 
 // ---------------------------------------------------------------------------
 // auth helpers
@@ -630,11 +653,13 @@ app.get('/', (req, res) => {
   res.json({ name: 'Veil Tag backend', ok: true, adminPanel: '/admin', storage: store.kind });
 });
 
-app.listen(PORT, async () => {
-  try {
-    await store.init();
-  } catch (e) {
-    console.error('DB init failed:', e.message);
-  }
-  console.log('Veil Tag backend listening on port ' + PORT + ' (' + store.kind + ' storage)');
-});
+if (require.main === module) {
+  ensureInit().then(() => {
+    app.listen(PORT, () => {
+      console.log('Veil Tag backend listening on port ' + PORT + ' (' + store.kind + ' storage)');
+    });
+  });
+}
+
+// exported for serverless hosts (Vercel / Netlify functions)
+module.exports = app;
