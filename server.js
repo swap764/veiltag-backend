@@ -11,8 +11,7 @@
  * - Moderator actions: ban players, send server announcements (current server or all servers)
  * - Announcements feed + YouTube music resolver for the Stump music player
  *
- * Works with PostgreSQL (DATABASE_URL) or in-memory storage when DATABASE_URL is not set
- * (useful for local testing).
+ * Storage: PostgreSQL (DATABASE_URL) -> GitHub JSON store (GITHUB_TOKEN) -> in-memory fallback.
  */
 
 require('dotenv').config();
